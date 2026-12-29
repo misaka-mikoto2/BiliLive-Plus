@@ -1,10 +1,14 @@
 # BiliLive Plus
 
+**简体中文** · [English](README.en.md)
+
+Merge repeated chat messages on Bilibili Live and restore your preferred stream quality when you return to the tab.
+
 **把直播间里重复的聊天消息合在一起，切回标签页时尝试恢复你选过的画质。**
 
-[安装油猴脚本](https://raw.githubusercontent.com/misaka-mikoto2/BiliLive-Plus/main/BiliLive-Plus.user.js) · [查看源码](BiliLive-Plus.user.js) · v0.7.1
+[安装油猴脚本](https://raw.githubusercontent.com/misaka-mikoto2/BiliLive-Plus/main/BiliLive-Plus.user.js) · [查看源码](BiliLive-Plus.user.js) · v0.8.0
 
-## 第一次使用
+## 安装与使用
 
 1. 在桌面浏览器安装 [Tampermonkey](https://www.tampermonkey.net/)，允许它运行用户脚本。
 2. 点击上方安装链接，在扩展中确认。若看到源码，复制到扩展的新建脚本中并保存。请停用功能相同的旧脚本。
@@ -18,13 +22,19 @@
 | 固定画质 | 在面板中选择直播间实际提供的档位。需要时点「应用画质」重试。 |
 | 暂停过滤 | 点「暂停」。画质保持有独立开关。 |
 
+## 切换语言
+
+在面板右上角选择「简体中文」「English」或「跟随浏览器」。默认中文浏览器显示简体中文，其他浏览器显示英文。切换立即生效，刷新后保留。按 `Alt+Shift+Q` 可以展开或收起面板。
+
+切换语言只会改变脚本界面。聊天内容和播放器菜单沿用原文，已经选好的画质不会改变。
+
 ## 范围与限制
 
 只在 B 站直播域名和活动直播页面运行。偏好保存在当前站点的 localStorage，重复消息分组保存在页面内存中。脚本不上传聊天记录。
 
 画质保持通过页面已有的控件尝试切换，受账号权限、直播源和页面结构影响。画面过滤依赖可识别的网页文字节点，无法处理绘制在画布里的弹幕。停用脚本并刷新即可恢复原页面。
 
-本版使用模拟直播页面检查了重复消息折叠、画质偏好保存、暂停和面板收起。实际播放器切换效果可能因房间而异。
+本版使用模拟直播页面检查了语言切换、重复消息折叠、画质偏好保存、暂停和面板收起。实际播放器切换效果可能因房间而异。
 
 ## 支持项目
 

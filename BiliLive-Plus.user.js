@@ -1,8 +1,10 @@
 // ==UserScript==
 // @name         BiliLive Plus · 直播弹幕去重与画质保持
+// @name:en      BiliLive Plus · Chat deduplication and quality lock
 // @namespace    https://github.com/misaka-mikoto2/BiliLive-Plus
-// @version      0.7.1
+// @version      0.8.0
 // @description  合并重复或相近的聊天消息，按需过滤画面弹幕并尝试恢复所选画质。
+// @description:en  Merge duplicate or similar chat messages, filter on-screen comments and restore your preferred stream quality.
 // @author       misaka-mikoto2
 // @homepageURL  https://github.com/misaka-mikoto2/BiliLive-Plus
 // @supportURL   https://github.com/misaka-mikoto2/BiliLive-Plus/issues
@@ -40,6 +42,7 @@
     cooldownMs: 90000,
     minLength: 2,
     showPanel: true,
+    language: 'auto',
     hideMode: 'collapse',
     mergeSimilar: true,
     similarityThreshold: 0.82,
@@ -145,6 +148,7 @@
         cfg[key] = parsed[key];
       }
     }
+    if (cfg.language !== 'zh' && cfg.language !== 'en') cfg.language = 'auto';
     cfg.windowMs = Math.max(3000, Number(cfg.windowMs) || DEFAULTS.windowMs);
     cfg.maxRepeats = Math.max(1, Number(cfg.maxRepeats) || DEFAULTS.maxRepeats);
     cfg.cooldownMs = Math.max(cfg.windowMs, Number(cfg.cooldownMs) || DEFAULTS.cooldownMs);
@@ -479,6 +483,10 @@
     document.head.appendChild(style);
   }
 
+  function mergedTooltip(group) {
+    return t('已合并 ' + group.count + ' 条弹幕，示例：', 'Merged ' + group.count + ' messages · Example: ') + group.text;
+  }
+
   function updateGroupBadge(group) {
     var rep;
     var badge;
@@ -511,7 +519,7 @@
         }
         badge.textContent = countText;
       }
-      rep.setAttribute('title', 'Merged ' + group.count + ' similar danmaku. Example: ' + group.text);
+      rep.setAttribute('title', mergedTooltip(group));
       return;
     }
     if (group.count < config.chatBadgeMinCount) {
@@ -528,7 +536,7 @@
       rep.appendChild(badge);
     }
     badge.textContent = 'x' + group.count;
-    rep.setAttribute('title', 'Merged ' + group.count + ' similar danmaku. Example: ' + group.text);
+    rep.setAttribute('title', mergedTooltip(group));
   }
 
   function rememberGroup(group) {
@@ -638,7 +646,7 @@
     }
     target.setAttribute('data-blp-dedupe-hidden', '1');
     target.setAttribute('data-blp-dedupe-key', key);
-    target.setAttribute('title', 'Hidden repeated danmaku: ' + text);
+    target.setAttribute('title', t('已隐藏重复弹幕：', 'Hidden duplicate: ') + text);
     if (config.hideMode === 'fade') {
       target.style.opacity = '0.18';
       target.style.filter = 'grayscale(1)';
@@ -1450,6 +1458,81 @@
     }
   }
 
+  function language() {
+    if (config.language !== 'auto') return config.language;
+    return /^zh(-|$)/i.test(navigator.language) ? 'zh' : 'en';
+  }
+
+  function t(zh, en) {
+    return language() === 'zh' ? zh : en;
+  }
+
+  // Keep Bilibili's original labels as option values for matching and storage.
+  function qualityName(label) {
+    if (!label) return t('选择锁定画质', 'Choose stream quality');
+    if (language() === 'zh') return label;
+    return label.replace(/原画|原畫/g, 'Source').replace(/蓝光|藍光/g, 'Blu-ray')
+      .replace(/超清/g, 'Super HD').replace(/高清/g, 'HD').replace(/流畅/g, 'Smooth')
+      .replace(/高帧率/g, 'High FPS').replace(/（/g, ' (').replace(/）/g, ')');
+  }
+
+  function qualityStatus() {
+    if (!config.qualityLockEnabled) return '';
+    return {
+      waiting: config.qualityTarget ? t('等待检查画质', 'Waiting to check quality') : t('等待选择画质', 'Waiting for a quality selection'),
+      selected: t('已选择画质', 'Quality selected'),
+      locked: t('画质与选择一致', 'Quality matches your selection'),
+      'controls-hidden': t('未找到播放器控件', 'Player controls unavailable'),
+      'locked-controls-hidden': t('控件已隐藏，上次画质符合选择', 'Controls hidden · Last quality matched'),
+      'revealing-controls': t('正在显示播放器控件…', 'Showing player controls…'),
+      restored: t('已恢复画质', 'Quality restored'),
+      'verify-failed': t('无法确认画质是否已恢复', 'Could not verify stream quality'),
+      'not-found': t('未找到所选画质', 'Selected quality unavailable')
+    }[state.qualityLastResult] || '';
+  }
+
+  function languageSelect() {
+    var select = document.createElement('select');
+    select.id = 'blp-language';
+    select.setAttribute('aria-label', '语言 / Language');
+    select.style.cssText = 'background:#252525;color:white;border:1px solid #777;border-radius:4px;font-size:12px;padding:3px;';
+    select.add(new Option(t('跟随浏览器', 'Auto'), 'auto'));
+    select.add(new Option('简体中文', 'zh'));
+    select.add(new Option('English', 'en'));
+    select.value = config.language;
+    select.addEventListener('change', function () {
+      config.language = select.value;
+      saveConfig();
+      Object.keys(state.groups).forEach(function (key) {
+        var group = state.groups[key];
+        var rep = getLiveRepresentative(group);
+        if (rep && (rep.classList.contains('blp-dedupe-representative') || (group.scope === 'video' && group.count > 1))) {
+          rep.title = mergedTooltip(group);
+        }
+      });
+      state.panel.remove();
+      state.panel = null;
+      createPanel();
+      document.getElementById('blp-language').focus();
+    });
+    return select;
+  }
+
+  function actionLabel(action) {
+    switch (action) {
+      case 'pause': return config.enabled ? t('暂停', 'Pause') : t('继续', 'Resume');
+      case 'merge': return config.mergeSimilar ? t('相似合并', 'Similar matches') : t('精确合并', 'Exact matches');
+      case 'overlay': return config.scanVideoOverlay ? t('关闭画面过滤', 'Disable on-screen filter') : t('开启画面过滤', 'Enable on-screen filter');
+      case 'lock': return config.qualityLockEnabled ? t('关闭画质保持', 'Disable quality lock') : t('开启画质保持', 'Enable quality lock');
+    }
+  }
+
+  function actionButton(action, handler) {
+    var button = makeButton(actionLabel(action), handler);
+    button.dataset.action = action;
+    return button;
+  }
+
   function makeButton(text, handler) {
     var btn = document.createElement('button');
     btn.type = 'button';
@@ -1475,8 +1558,9 @@
     tab.type = 'button';
     tab.id = 'blp-bili-danmaku-deduper-tab';
     tab.setAttribute('data-blp-dedupe-skip', '1');
-    tab.textContent = '弹幕/画质';
-    tab.title = '打开弹幕去重与画质锁定面板（Alt+Shift+Q）';
+    tab.lang = language();
+    tab.textContent = t('弹幕/画质', 'Chat / Quality');
+    tab.title = t('打开弹幕去重与画质锁定面板（Alt+Shift+Q）', 'Open chat and quality controls (Alt+Shift+Q)');
     tab.style.cssText =
       'position:fixed;right:0;bottom:90px;z-index:2147483647;' +
       'padding:7px 9px;border:0;border-radius:6px 0 0 6px;' +
@@ -1565,12 +1649,14 @@
     }
     removePanelTab();
     panel = document.createElement('div');
+    panel.lang = language();
     panel.id = 'blp-bili-danmaku-deduper-panel';
     panel.setAttribute('data-blp-dedupe-skip', '1');
-    panel.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483647;min-width:210px;max-width:260px;background:rgba(20,20,20,.88);color:#fff;font:12px/1.45 Arial,"Microsoft YaHei",sans-serif;padding:9px 10px;border-radius:8px;box-shadow:0 4px 20px rgba(0,0,0,.35);';
+    panel.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483647;box-sizing:border-box;width:min(292px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:rgba(20,20,20,.88);color:#fff;font:12px/1.45 Arial,"Microsoft YaHei",sans-serif;padding:9px 10px;border-radius:8px;box-shadow:0 4px 20px rgba(0,0,0,.35);';
     title = document.createElement('div');
-    title.style.cssText = 'font-weight:bold;margin-bottom:4px;';
+    title.style.cssText = 'display:flex;align-items:center;justify-content:space-between;font-weight:bold;margin-bottom:4px;';
     title.textContent = 'BiliLive Plus';
+    title.appendChild(languageSelect());
     body = document.createElement('div');
     body.id = 'blp-bili-danmaku-deduper-body';
     qualityRow = document.createElement('div');
@@ -1579,22 +1665,14 @@
     qualitySelect = document.createElement('select');
     qualitySelect.id = 'blp-bili-quality-select';
     qualitySelect.setAttribute('data-blp-dedupe-skip', '1');
-    qualitySelect.title = '选择返回前台后要恢复的画质';
+    qualitySelect.title = t('选择返回前台后要恢复的画质', 'Quality to restore when you return to this tab');
+    qualitySelect.setAttribute('aria-label', qualitySelect.title);
     qualitySelect.style.cssText =
       'min-width:0;flex:1;height:27px;padding:2px 4px;border:1px solid #777;' +
       'border-radius:4px;background:#252525;color:#fff;font-size:12px;';
-    qualityOptions = [
-      ['', '选择锁定画质'],
-      ['1080P 原画（高帧率）', '1080P 原画（高帧率）'],
-      ['1080P 原画', '1080P 原画'],
-      ['1080P 蓝光', '1080P 蓝光'],
-      ['720P 超清', '720P 超清'],
-      ['原画', '原画']
-    ];
+    qualityOptions = ['', '1080P 原画（高帧率）', '1080P 原画', '1080P 蓝光', '720P 超清', '原画'];
     for (i = 0; i < qualityOptions.length; i += 1) {
-      option = document.createElement('option');
-      option.value = qualityOptions[i][0];
-      option.textContent = qualityOptions[i][1];
+      var option = new Option(qualityName(qualityOptions[i]), qualityOptions[i]);
       if (qualityKey(config.qualityTarget) === qualityKey(option.value)) {
         option.selected = true;
       }
@@ -1615,27 +1693,27 @@
     });
     qualityRow.appendChild(qualitySelect);
     row = document.createElement('div');
-    row.appendChild(makeButton(config.enabled ? '暂停' : '继续', function () {
+    row.appendChild(actionButton('pause', function () {
       config.enabled = !config.enabled;
       saveConfig();
       updatePanel();
     }));
-    row.appendChild(makeButton('少保留', function () {
+    row.appendChild(makeButton(t('少保留', 'Keep fewer'), function () {
       config.maxRepeats = Math.max(1, config.maxRepeats - 1);
       saveConfig();
       updatePanel();
     }));
-    row.appendChild(makeButton('多保留', function () {
+    row.appendChild(makeButton(t('多保留', 'Keep more'), function () {
       config.maxRepeats += 1;
       saveConfig();
       updatePanel();
     }));
-    row.appendChild(makeButton(config.mergeSimilar ? '相似合并' : '精确合并', function () {
+    row.appendChild(actionButton('merge', function () {
       config.mergeSimilar = !config.mergeSimilar;
       saveConfig();
       updatePanel();
     }));
-    row.appendChild(makeButton(config.scanVideoOverlay ? '关闭画面过滤' : '开启画面过滤', function () {
+    row.appendChild(actionButton('overlay', function () {
       config.scanVideoOverlay = !config.scanVideoOverlay;
       saveConfig();
       updatePlayerSweep();
@@ -1644,7 +1722,7 @@
       }
       updatePanel();
     }));
-    row.appendChild(makeButton(config.qualityLockEnabled ? '关闭画质保持' : '开启画质保持', function () {
+    row.appendChild(actionButton('lock', function () {
       config.qualityLockEnabled = !config.qualityLockEnabled;
       saveConfig();
       if (config.qualityLockEnabled) {
@@ -1652,7 +1730,7 @@
       }
       updatePanel();
     }));
-    row.appendChild(makeButton('应用画质', function () {
+    row.appendChild(makeButton(t('应用画质', 'Apply quality'), function () {
       var current = currentQualityElement();
       var label = current ? qualityLabel(elementOwnText(current)) : '';
       if (config.qualityTarget) {
@@ -1667,7 +1745,7 @@
         updatePanel();
       }
     }));
-    row.appendChild(makeButton('收起', hidePanel));
+    row.appendChild(makeButton(t('收起', 'Collapse'), hidePanel));
     panel.appendChild(title);
     panel.appendChild(body);
     panel.appendChild(qualityRow);
@@ -1679,7 +1757,6 @@
 
   function updatePanel() {
     var body;
-    var button;
     var qualitySelect;
     if (!state.panel) {
       return;
@@ -1688,32 +1765,30 @@
     if (body) {
       body.style.whiteSpace = 'pre-line';
       body.textContent = [
-        (config.enabled ? '运行中' : '已暂停') + ' · 扫描 ' + state.scanned + ' / 隐藏 ' + state.hidden + ' / 合并 ' + state.merged,
-        '每组保留 ' + config.maxRepeats + ' 条 · ' + (config.mergeSimilar ? '相似度 ≥ ' + Math.round(config.similarityThreshold * 100) + '%' : '仅完全相同'),
-        '画面弹幕过滤' + (config.scanVideoOverlay ? '已开启' : '已关闭'),
-        '画质保持' + (config.qualityLockEnabled ? '已开启' : '已关闭') + ' · ' + (config.qualityTarget || '待选择'),
-        state.qualityLastResult
-      ].join('\n');
+        (config.enabled ? t('运行中', 'Active') : t('已暂停', 'Paused')) + t(' · 扫描 ', ' · Scanned ') + state.scanned +
+          t(' / 隐藏 ', ' / Hidden ') + state.hidden + t(' / 合并 ', ' / Merged ') + state.merged,
+        t('每组保留 ', 'Keep ') + config.maxRepeats + t(' 条 · ', ' per group · ') +
+          (config.mergeSimilar ? t('相似度 ≥ ', 'Similarity ≥ ') + Math.round(config.similarityThreshold * 100) + '%' : t('仅完全相同', 'Exact matches only')),
+        t('画面弹幕过滤', 'On-screen filter: ') + (config.scanVideoOverlay ? t('已开启', 'On') : t('已关闭', 'Off')),
+        t('画质保持', 'Quality lock: ') + (config.qualityLockEnabled ? t('已开启', 'On') : t('已关闭', 'Off')) +
+          ' · ' + (config.qualityTarget ? qualityName(config.qualityTarget) : t('待选择', 'Not set')),
+        qualityStatus()
+      ].filter(Boolean).join('\n');
     }
-    button = state.panel.querySelector('button');
-    if (button) {
-      button.textContent = config.enabled ? '暂停' : '继续';
-    }
-    button = state.panel.querySelectorAll('button')[3];
-    if (button) {
-      button.textContent = config.mergeSimilar ? '相似合并' : '精确合并';
-    }
-    button = state.panel.querySelectorAll('button')[4];
-    if (button) {
-      button.textContent = config.scanVideoOverlay ? '关闭画面过滤' : '开启画面过滤';
-    }
-    button = state.panel.querySelectorAll('button')[5];
-    if (button) {
-      button.textContent = config.qualityLockEnabled ? '关闭画质保持' : '开启画质保持';
-    }
+    state.panel.querySelectorAll('button[data-action]').forEach(function (button) {
+      button.textContent = actionLabel(button.dataset.action);
+    });
     qualitySelect = document.getElementById('blp-bili-quality-select');
     if (qualitySelect && config.qualityTarget && qualitySelect.value !== config.qualityTarget) {
+      // A room can offer more resolutions than the presets.
+      var extra = qualitySelect.querySelector('[data-room-quality]');
+      if (extra) extra.remove();
       qualitySelect.value = config.qualityTarget;
+      if (!qualitySelect.value) {
+        extra = new Option(qualityName(config.qualityTarget), config.qualityTarget, false, true);
+        extra.setAttribute('data-room-quality', '');
+        qualitySelect.add(extra);
+      }
     }
   }
 
